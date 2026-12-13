@@ -6,11 +6,11 @@
  *   2) CRM Pipeline         -> Master CRM view across all pages (Stage & Priority dropdowns + colors)
  *   3) Call Bookings        -> 20-min Strategy Calls booked via modal (Status dropdown + Meet link)
  *   4) Follow-Up Log        -> Log calls, WhatsApp, emails, and proposals per Lead ID
- *   5) Home Page            -> Leads from Home Growth Audit
+ *   5) Home Page            -> Leads from Home Growth Plan
  *   6) Website & WebApp     -> Leads from Website/WebApp Hero, Smart Planner & Lead Magnet
  *   7) Zoho CRM             -> Leads from Zoho CRM Hero, Scope Planner & Lead Magnet
  *   8) Paid Ads             -> Leads from Paid Ads Hero, Estimator & Lead Magnet
- *   9) Analytics & Tracking -> Leads from Tracking Hero, Health Audit & Lead Magnet
+ *   9) Analytics & Tracking -> Leads from Tracking Hero, Readiness Check & Lead Magnet
  *  10) Contact Page         -> Leads from Contact Page
  *
  * SETUP / UPDATE INSTRUCTIONS:
@@ -46,7 +46,7 @@ const PIPELINE_HEADERS = [
   'Est. Deal Value ($)',
   'Next Follow-Up',
   'Owner',
-  'Project Notes / Planner / Audit',
+  'Project Notes / Scope / Planner',
   'Page URL'
 ];
 
@@ -59,7 +59,7 @@ const PAGE_LEAD_HEADERS = [
   'WhatsApp / Phone',
   'Service / Goal',
   'Stage',
-  'Project Notes / Planner / Audit',
+  'Project Notes / Scope / Planner',
   'Page URL'
 ];
 
@@ -137,7 +137,7 @@ function resolvePageTabName(source) {
 function inferPriority(source, notes) {
   const txt = (String(source || '') + ' ' + String(notes || '')).toLowerCase();
   if (txt.indexOf('asap') !== -1 || txt.indexOf('planner') !== -1 || txt.indexOf('call') !== -1) return 'Hot';
-  if (txt.indexOf('lead magnet') !== -1 || txt.indexOf('blueprint') !== -1 || txt.indexOf('audit') !== -1) return 'Warm';
+  if (txt.indexOf('lead magnet') !== -1 || txt.indexOf('blueprint') !== -1 || txt.indexOf('plan') !== -1) return 'Warm';
   return 'Normal';
 }
 
@@ -219,11 +219,11 @@ function ensureDashboardTab(ss) {
     ['Total Won Deal Value ($)', '=SUMIF(\'CRM Pipeline\'!I2:I,"Won",\'CRM Pipeline\'!K2:K)', 'Sum of Est. Deal Value for Won'],
     ['', '', ''],
     ['Leads by Page', 'Total Leads', 'Tab Name'],
-    ['Home Page', '=COUNTA(\'Home Page\'!A2:A)', 'Home Growth Audit'],
+    ['Home Page', '=COUNTA(\'Home Page\'!A2:A)', 'Home Growth Plan'],
     ['Website & WebApp', '=COUNTA(\'Website & WebApp\'!A2:A)', 'Hero, Smart Planner & Lead Magnet'],
     ['Zoho CRM', '=COUNTA(\'Zoho CRM\'!A2:A)', 'CRM Hero, Scope & Lead Magnet'],
     ['Paid Ads', '=COUNTA(\'Paid Ads\'!A2:A)', 'Ads Hero, Estimator & Lead Magnet'],
-    ['Analytics & Tracking', '=COUNTA(\'Analytics & Tracking\'!A2:A)', 'Tracking Hero, Audit & Lead Magnet'],
+    ['Analytics & Tracking', '=COUNTA(\'Analytics & Tracking\'!A2:A)', 'Tracking Hero, Readiness Check & Plan'],
     ['Contact Page', '=COUNTA(\'Contact Page\'!A2:A)', 'Direct Contact Form'],
     ['Call Bookings', '=COUNTA(\'Call Bookings\'!A2:A)', 'Popup Calendar Bookings']
   ];
