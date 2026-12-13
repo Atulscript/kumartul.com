@@ -1,0 +1,8 @@
+{
+  "name": "kumartul-com",
+  "compatibility_date": "2026-12-14",
+  "assets": {
+    "directory": "./",
+    "not_found_handling": "single-page-application"
+  }
+}
