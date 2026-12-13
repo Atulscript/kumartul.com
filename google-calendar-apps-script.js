@@ -1,50 +1,90 @@
 /**
- * Unified Google Workspace Backend for kumaratul.com
- * Creates SEPARATE Google Sheet tabs for EVERY page + Call Bookings, and emails hi@kumaratul.com:
- *   Tabs auto-created:
- *     1) Home Page
- *     2) Website & WebApp
- *     3) Zoho CRM
- *     4) Paid Ads
- *     5) Analytics & Tracking
- *     6) Contact Page
- *     7) Call Bookings (Google Calendar + Meet invite)
+ * Complete Google Sheets CRM + HTML Email Auto-Responder + Google Calendar Backend for kumaratul.com
+ *
+ * Tabs created automatically inside "kumaratul.com — CRM & Call Bookings":
+ *   1) CRM Dashboard        -> Live KPIs & counts by stage and landing page
+ *   2) CRM Pipeline         -> Master CRM view across all pages (Stage & Priority dropdowns + colors)
+ *   3) Call Bookings        -> 20-min Strategy Calls booked via modal (Status dropdown + Meet link)
+ *   4) Follow-Up Log        -> Log calls, WhatsApp, emails, and proposals per Lead ID
+ *   5) Home Page            -> Leads from Home Growth Audit
+ *   6) Website & WebApp     -> Leads from Website/WebApp Hero, Smart Planner & Lead Magnet
+ *   7) Zoho CRM             -> Leads from Zoho CRM Hero, Scope Planner & Lead Magnet
+ *   8) Paid Ads             -> Leads from Paid Ads Hero, Estimator & Lead Magnet
+ *   9) Analytics & Tracking -> Leads from Tracking Hero, Health Audit & Lead Magnet
+ *  10) Contact Page         -> Leads from Contact Page
  *
  * SETUP / UPDATE INSTRUCTIONS:
  * 1. Open https://script.google.com (signed into hi@kumaratul.com) and open your existing project.
  * 2. Replace ALL code in Code.gs with this file and click Save (Ctrl/Cmd + S).
- *    - Optional: Paste an existing Google Sheet ID into SPREADSHEET_ID below, OR leave '' to auto-create
- *      "kumaratul.com — Leads & Call Bookings" in your Google Drive automatically on the first submission!
- *    - Optional for automatic Google Meet links: click "Services +" -> add "Google Calendar API".
  * 3. Click "Deploy" -> "Manage deployments" -> click the Pencil (Edit) icon -> Version: "New version" -> "Deploy".
  *    (Using "Manage deployments -> New version" keeps your exact same /exec URL!)
+ * 4. Submit a test form on your site once to initialize all 10 CRM tabs and authorize Sheets + Mail.
  */
 
 const HOST_EMAIL = 'hi@kumaratul.com';
 const HOST_NAME = 'Atul Kumar';
-const SPREADSHEET_ID = ''; // Leave blank to auto-create & remember a Sheet in your Google Drive
+const SITE_URL = 'https://kumaratul.com';
+const WHATSAPP_URL = 'https://wa.me/918010663137';
+const GOOGLE_BOOKING_URL = 'https://calendar.google.com/calendar/appointments/schedules/AcZssZ3A5PCOhF-ECFM9HXii8BC9UCZ87wn733iW48_GsDXE1T-2fupSqaG5oBhqw5qCsEm0URonO1WG?gv=true';
+const SPREADSHEET_ID = ''; // Leave '' to auto-create "kumaratul.com — CRM & Call Bookings" in Google Drive
 
-const LEAD_HEADERS = [
+const CRM_STAGES = ['New Lead', 'Contacted', 'Discovery Call', 'Proposal Sent', 'Won', 'Lost'];
+const CRM_PRIORITIES = ['Hot', 'Warm', 'Normal'];
+const BOOKING_STATUSES = ['Scheduled', 'Completed', 'Rescheduled', 'No-Show'];
+
+const PIPELINE_HEADERS = [
+  'Lead ID',
+  'Created (IST)',
+  'Page Tab',
+  'Form Source / Variant',
+  'Full Name',
+  'Work Email',
+  'WhatsApp / Phone',
+  'Service / Goal',
+  'Stage',
+  'Priority',
+  'Est. Deal Value ($)',
+  'Next Follow-Up',
+  'Owner',
+  'Project Notes / Planner / Audit',
+  'Page URL'
+];
+
+const PAGE_LEAD_HEADERS = [
+  'Lead ID',
   'Timestamp (IST)',
   'Form Source / Variant',
   'Full Name',
   'Work Email',
   'WhatsApp / Phone',
   'Service / Goal',
+  'Stage',
   'Project Notes / Planner / Audit',
   'Page URL'
 ];
 
 const BOOKING_HEADERS = [
-  'Timestamp (IST)',
+  'Booking ID',
+  'Booked On (IST)',
   'Client Name',
   'Client Email',
   'WhatsApp / Phone',
   'Topic',
   'Call Start (IST)',
   'Client Timezone',
+  'Call Status',
   'Google Meet Link',
   'Project Notes'
+];
+
+const FOLLOWUP_HEADERS = [
+  'Date (IST)',
+  'Lead ID',
+  'Client Name',
+  'Channel (Call / WhatsApp / Email)',
+  'Outcome / Summary',
+  'Next Action Date',
+  'Logged By'
 ];
 
 const PAGE_TABS = [
@@ -62,8 +102,25 @@ function jsonResponse(data) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function formatIstNow(dateObj) {
   return Utilities.formatDate(dateObj || new Date(), 'Asia/Kolkata', 'yyyy-MM-dd HH:mm:ss') + ' IST';
+}
+
+function nextSequentialId(prefix) {
+  const props = PropertiesService.getScriptProperties();
+  const key = 'SEQ_' + prefix;
+  const current = Number(props.getProperty(key) || '1000') + 1;
+  props.setProperty(key, String(current));
+  return prefix + '-' + current;
 }
 
 function resolvePageTabName(source) {
@@ -74,11 +131,27 @@ function resolvePageTabName(source) {
   if (s.indexOf('ads') !== -1) return 'Paid Ads';
   if (s.indexOf('tracking') !== -1 || s.indexOf('analytics') !== -1) return 'Analytics & Tracking';
   if (s.indexOf('contact') !== -1) return 'Contact Page';
-  return 'Other Leads';
+  return 'Home Page';
 }
 
-function ensureSheetTab(ss, tabName, headers) {
+function inferPriority(source, notes) {
+  const txt = (String(source || '') + ' ' + String(notes || '')).toLowerCase();
+  if (txt.indexOf('asap') !== -1 || txt.indexOf('planner') !== -1 || txt.indexOf('call') !== -1) return 'Hot';
+  if (txt.indexOf('lead magnet') !== -1 || txt.indexOf('blueprint') !== -1 || txt.indexOf('audit') !== -1) return 'Warm';
+  return 'Normal';
+}
+
+function applyDropdownRule(sheet, colIndex, values) {
+  const rule = SpreadsheetApp.newDataValidation()
+    .requireValueInList(values, true)
+    .setAllowInvalid(false)
+    .build();
+  sheet.getRange(2, colIndex, 500, 1).setDataValidation(rule);
+}
+
+function ensureSheetTab(ss, tabName, headers, options) {
   let sheet = ss.getSheetByName(tabName);
+  const isNew = !sheet;
   if (!sheet) {
     sheet = ss.insertSheet(tabName);
   }
@@ -86,11 +159,84 @@ function ensureSheetTab(ss, tabName, headers) {
     sheet.appendRow(headers);
     const headerRange = sheet.getRange(1, 1, 1, headers.length);
     headerRange.setFontWeight('bold');
-    headerRange.setBackground('#0f131c');
+    headerRange.setBackground('#070a10');
     headerRange.setFontColor('#ffffff');
+    headerRange.setVerticalAlignment('middle');
+    sheet.setRowHeight(1, 32);
     sheet.setFrozenRows(1);
+
+    if (options && options.dropdowns) {
+      options.dropdowns.forEach(d => applyDropdownRule(sheet, d.col, d.values));
+    }
+    if (options && options.stageColorsCol) {
+      applyStageConditionalFormatting(sheet, options.stageColorsCol);
+    }
+  } else if (isNew && options && options.dropdowns) {
+    options.dropdowns.forEach(d => applyDropdownRule(sheet, d.col, d.values));
   }
   return sheet;
+}
+
+function applyStageConditionalFormatting(sheet, colIndex) {
+  const range = sheet.getRange(2, colIndex, 500, 1);
+  const rules = [
+    { text: 'New Lead', bg: '#e8f0fe', fg: '#1967d2' },
+    { text: 'Contacted', bg: '#fef7e0', fg: '#b06000' },
+    { text: 'Discovery Call', bg: '#f3e8fd', fg: '#7627bb' },
+    { text: 'Proposal Sent', bg: '#e0f2fe', fg: '#0369a1' },
+    { text: 'Won', bg: '#e6f4ea', fg: '#137333' },
+    { text: 'Lost', bg: '#f1f3f4', fg: '#5f6368' }
+  ].map(cfg =>
+    SpreadsheetApp.newConditionalFormatRule()
+      .whenTextEqualTo(cfg.text)
+      .setBackground(cfg.bg)
+      .setFontColor(cfg.fg)
+      .setBold(true)
+      .setRanges([range])
+      .build()
+  );
+  sheet.setConditionalFormatRules(rules);
+}
+
+function ensureDashboardTab(ss) {
+  let dash = ss.getSheetByName('CRM Dashboard');
+  if (dash && dash.getLastRow() >= 10) return dash;
+  if (!dash) dash = ss.insertSheet('CRM Dashboard', 0);
+
+  dash.clear();
+  dash.getRange('A1:C1').merge().setValue('kumaratul.com — Live CRM Dashboard')
+    .setFontSize(14).setFontWeight('bold').setBackground('#070a10').setFontColor('#ffffff');
+  dash.setRowHeight(1, 38);
+
+  const rows = [
+    ['Pipeline Overview', 'Count / Value', 'Notes'],
+    ['Total Pipeline Leads', '=COUNTA(\'CRM Pipeline\'!A2:A)', 'All incoming website & LP leads'],
+    ['New Leads (Needs Reply)', '=COUNTIF(\'CRM Pipeline\'!I2:I,"New Lead")', 'Target < 24h response'],
+    ['Contacted', '=COUNTIF(\'CRM Pipeline\'!I2:I,"Contacted")', 'Active conversations'],
+    ['Discovery Call Scheduled', '=COUNTIF(\'CRM Pipeline\'!I2:I,"Discovery Call")', 'Booked calls'],
+    ['Proposals Sent', '=COUNTIF(\'CRM Pipeline\'!I2:I,"Proposal Sent")', 'Awaiting sign-off'],
+    ['Closed Won Deals', '=COUNTIF(\'CRM Pipeline\'!I2:I,"Won")', 'Converted clients'],
+    ['Total Won Deal Value ($)', '=SUMIF(\'CRM Pipeline\'!I2:I,"Won",\'CRM Pipeline\'!K2:K)', 'Sum of Est. Deal Value for Won'],
+    ['', '', ''],
+    ['Leads by Page', 'Total Leads', 'Tab Name'],
+    ['Home Page', '=COUNTA(\'Home Page\'!A2:A)', 'Home Growth Audit'],
+    ['Website & WebApp', '=COUNTA(\'Website & WebApp\'!A2:A)', 'Hero, Smart Planner & Lead Magnet'],
+    ['Zoho CRM', '=COUNTA(\'Zoho CRM\'!A2:A)', 'CRM Hero, Scope & Lead Magnet'],
+    ['Paid Ads', '=COUNTA(\'Paid Ads\'!A2:A)', 'Ads Hero, Estimator & Lead Magnet'],
+    ['Analytics & Tracking', '=COUNTA(\'Analytics & Tracking\'!A2:A)', 'Tracking Hero, Audit & Lead Magnet'],
+    ['Contact Page', '=COUNTA(\'Contact Page\'!A2:A)', 'Direct Contact Form'],
+    ['Call Bookings', '=COUNTA(\'Call Bookings\'!A2:A)', 'Popup Calendar Bookings']
+  ];
+
+  dash.getRange(2, 1, rows.length, 3).setValues(rows);
+  dash.getRange('A2:C2').setFontWeight('bold').setBackground('#e8f0fe').setFontColor('#1967d2');
+  dash.getRange('A11:C11').setFontWeight('bold').setBackground('#e6f4ea').setFontColor('#137333');
+  dash.getRange('B3:B9').setFontWeight('bold');
+  dash.getRange('B12:B18').setFontWeight('bold');
+  dash.setColumnWidth(1, 240);
+  dash.setColumnWidth(2, 140);
+  dash.setColumnWidth(3, 280);
+  return dash;
 }
 
 function getOrCreateSpreadsheet() {
@@ -108,16 +254,30 @@ function getOrCreateSpreadsheet() {
       }
     }
     if (!ss) {
-      ss = SpreadsheetApp.create('kumaratul.com — Leads & Call Bookings');
+      ss = SpreadsheetApp.create('kumaratul.com — CRM & Call Bookings');
       props.setProperty('AUTO_SPREADSHEET_ID', ss.getId());
     }
   }
 
-  // Ensure all per-page tabs + Call Bookings tab exist cleanly
-  PAGE_TABS.forEach(tab => ensureSheetTab(ss, tab, LEAD_HEADERS));
-  ensureSheetTab(ss, 'Call Bookings', BOOKING_HEADERS);
+  ensureDashboardTab(ss);
+  ensureSheetTab(ss, 'CRM Pipeline', PIPELINE_HEADERS, {
+    dropdowns: [
+      { col: 9, values: CRM_STAGES },
+      { col: 10, values: CRM_PRIORITIES }
+    ],
+    stageColorsCol: 9
+  });
+  ensureSheetTab(ss, 'Call Bookings', BOOKING_HEADERS, {
+    dropdowns: [{ col: 9, values: BOOKING_STATUSES }]
+  });
+  ensureSheetTab(ss, 'Follow-Up Log', FOLLOWUP_HEADERS);
+  PAGE_TABS.forEach(tab => {
+    ensureSheetTab(ss, tab, PAGE_LEAD_HEADERS, {
+      dropdowns: [{ col: 8, values: CRM_STAGES }],
+      stageColorsCol: 8
+    });
+  });
 
-  // Remove empty default Sheet1 if present
   const defaultSheet = ss.getSheetByName('Sheet1');
   if (defaultSheet && defaultSheet.getLastRow() === 0 && ss.getSheets().length > 1) {
     ss.deleteSheet(defaultSheet);
@@ -126,7 +286,168 @@ function getOrCreateSpreadsheet() {
   return ss;
 }
 
-// GET ?action=slots&date=YYYY-MM-DD -> returns busy intervals on Atul's calendar for that day
+// Branded HTML Thank-You Email sent directly to the visitor who submitted a form
+function buildVisitorThankYouHtml(params) {
+  const firstName = escapeHtml((params.name || 'there').split(' ')[0]);
+  const fullName = escapeHtml(params.name || '');
+  const service = escapeHtml(params.service || 'Growth Consultation');
+  const notes = escapeHtml(params.notes || 'None added');
+  const leadId = escapeHtml(params.leadId || '');
+
+  return `
+  <!DOCTYPE html>
+  <html>
+  <body style="margin:0;padding:0;background-color:#f8fafd;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f131c;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f8fafd;padding:28px 12px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:20px;overflow:hidden;border:1px solid #e2e8f0;box-shadow:0 8px 24px rgba(15,19,28,0.06);">
+            <tr>
+              <td style="background:#070a10;padding:28px 28px 24px 28px;color:#ffffff;">
+                <div style="display:inline-block;padding:5px 12px;border-radius:999px;background:rgba(16,185,129,0.16);border:1px solid rgba(52,211,153,0.35);color:#6ee7b7;font-size:11px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;">
+                  Request Received • Ref ${leadId}
+                </div>
+                <h1 style="margin:14px 0 6px 0;font-size:22px;line-height:1.25;font-weight:800;color:#ffffff;">
+                  Thanks for reaching out, ${firstName}!
+                </h1>
+                <p style="margin:0;font-size:14px;line-height:1.5;color:#cbd5e1;">
+                  I've received your details and will personally review everything and reply within <strong style="color:#ffffff;">24 hours</strong>.
+                </p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:24px 28px;">
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f8fafd;border:1px solid #e2e8f0;border-radius:14px;padding:16px;">
+                  <tr>
+                    <td style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.6px;color:#1a73e8;padding-bottom:10px;">
+                      Your Submitted Summary
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="font-size:13px;line-height:1.65;color:#334155;">
+                      <div><strong>Name:</strong> ${fullName}</div>
+                      <div><strong>Focus Area:</strong> ${service}</div>
+                      <div><strong>Details:</strong> ${notes}</div>
+                    </td>
+                  </tr>
+                </table>
+
+                <div style="margin-top:22px;">
+                  <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:#64748b;margin-bottom:10px;">
+                    What Happens Next
+                  </div>
+                  <div style="font-size:13px;line-height:1.6;color:#334155;">
+                    <div style="margin-bottom:6px;"><strong style="color:#1a73e8;">1. Personal Review:</strong> I look over your goal, website, or workflow directly (no junior managers).</div>
+                    <div style="margin-bottom:6px;"><strong style="color:#1e8e3e;">2. Clear Action Plan:</strong> You receive simple, practical options &amp; timeline tailored to your business.</div>
+                    <div><strong style="color:#0f131c;">3. Zero Pressure:</strong> Quick 20-minute call if you'd like to talk through it live.</div>
+                  </div>
+                </div>
+
+                <table role="presentation" cellspacing="0" cellpadding="0" style="margin-top:24px;">
+                  <tr>
+                    <td style="padding-right:10px;padding-bottom:8px;">
+                      <a href="${GOOGLE_BOOKING_URL}" style="display:inline-block;padding:12px 20px;border-radius:999px;background:#1a73e8;color:#ffffff;font-size:13px;font-weight:700;text-decoration:none;">
+                        Pick a 20-Min Call Slot &rarr;
+                      </a>
+                    </td>
+                    <td style="padding-bottom:8px;">
+                      <a href="${WHATSAPP_URL}?text=${encodeURIComponent('Hi Atul, I just submitted an inquiry (Ref ' + (params.leadId || '') + ') and wanted to connect.')}" style="display:inline-block;padding:12px 18px;border-radius:999px;background:#e6f4ea;color:#137333;font-size:13px;font-weight:700;text-decoration:none;">
+                        WhatsApp +91 8010663137
+                      </a>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td style="background:#f1f5f9;padding:18px 28px;border-top:1px solid #e2e8f0;font-size:12px;line-height:1.5;color:#475569;">
+                <strong style="color:#0f131c;">Atul Kumar</strong> • Independent Consultant &amp; Growth Architect<br>
+                Websites &amp; WebApps • Zoho CRM • Paid Ads • GA4 &amp; Tracking<br>
+                <a href="mailto:${HOST_EMAIL}" style="color:#1a73e8;text-decoration:none;">${HOST_EMAIL}</a> &nbsp;|&nbsp;
+                <a href="${SITE_URL}" style="color:#1a73e8;text-decoration:none;">kumaratul.com</a>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+  </html>`;
+}
+
+// Branded HTML CRM Alert / Copy Email sent to Atul (hi@kumaratul.com)
+function buildHostLeadCopyHtml(params, sheetUrl) {
+  const cleanPhone = String(params.phone || '').replace(/[^\d+]/g, '');
+  const waDirect = cleanPhone
+    ? `https://wa.me/${cleanPhone.replace(/^\+/, '')}?text=${encodeURIComponent('Hi ' + (params.name || '') + ', thanks for reaching out via kumaratul.com!')}`
+    : `${WHATSAPP_URL}`;
+
+  return `
+  <!DOCTYPE html>
+  <html>
+  <body style="margin:0;padding:0;background-color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f131c;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding:24px 12px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:18px;overflow:hidden;border:1px solid #cbd5e1;">
+            <tr>
+              <td style="background:#070a10;padding:20px 24px;color:#ffffff;">
+                <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.6px;color:#60a5fa;">
+                  CRM Alert • Tab: ${escapeHtml(params.tabName)} • ${escapeHtml(params.leadId)}
+                </div>
+                <h2 style="margin:8px 0 0 0;font-size:20px;font-weight:800;color:#ffffff;">
+                  New Lead: ${escapeHtml(params.name)}
+                </h2>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:22px 24px;">
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="6" style="font-size:13px;color:#1e293b;border-collapse:collapse;">
+                  <tr><td style="width:140px;font-weight:700;color:#64748b;">Lead ID:</td><td><strong>${escapeHtml(params.leadId)}</strong> (${escapeHtml(params.priority)})</td></tr>
+                  <tr><td style="font-weight:700;color:#64748b;">Sheet Tab:</td><td><strong>${escapeHtml(params.tabName)}</strong></td></tr>
+                  <tr><td style="font-weight:700;color:#64748b;">Form Source:</td><td>${escapeHtml(params.source)}</td></tr>
+                  <tr><td style="font-weight:700;color:#64748b;">Email:</td><td><a href="mailto:${escapeHtml(params.email)}" style="color:#1a73e8;text-decoration:none;">${escapeHtml(params.email)}</a></td></tr>
+                  <tr><td style="font-weight:700;color:#64748b;">WhatsApp / Phone:</td><td>${escapeHtml(params.phone || 'Not provided')}</td></tr>
+                  <tr><td style="font-weight:700;color:#64748b;">Service / Goal:</td><td><strong>${escapeHtml(params.service)}</strong></td></tr>
+                  <tr><td style="font-weight:700;color:#64748b;vertical-align:top;">Notes / Scope:</td><td>${escapeHtml(params.notes || 'None')}</td></tr>
+                  <tr><td style="font-weight:700;color:#64748b;">Time (IST):</td><td>${escapeHtml(params.timestamp)}</td></tr>
+                </table>
+
+                <div style="margin-top:16px;padding:10px 14px;border-radius:10px;background:#e6f4ea;color:#137333;font-size:12px;font-weight:600;">
+                  &#10003; Branded HTML Thank-You email was automatically sent to ${escapeHtml(params.email)}.
+                </div>
+
+                <table role="presentation" cellspacing="0" cellpadding="0" style="margin-top:18px;">
+                  <tr>
+                    <td style="padding-right:8px;">
+                      <a href="${sheetUrl}" style="display:inline-block;padding:10px 16px;border-radius:999px;background:#0f131c;color:#ffffff;font-size:12px;font-weight:700;text-decoration:none;">
+                        Open CRM Sheet
+                      </a>
+                    </td>
+                    <td style="padding-right:8px;">
+                      <a href="mailto:${escapeHtml(params.email)}?subject=${encodeURIComponent('Re: Your inquiry at kumaratul.com (' + params.service + ')')}" style="display:inline-block;padding:10px 16px;border-radius:999px;background:#1a73e8;color:#ffffff;font-size:12px;font-weight:700;text-decoration:none;">
+                        Reply by Email
+                      </a>
+                    </td>
+                    ${cleanPhone ? `
+                    <td>
+                      <a href="${waDirect}" style="display:inline-block;padding:10px 16px;border-radius:999px;background:#1e8e3e;color:#ffffff;font-size:12px;font-weight:700;text-decoration:none;">
+                        Message on WhatsApp
+                      </a>
+                    </td>` : ''}
+                  </tr>
+                </table>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+  </html>`;
+}
+
+// GET ?action=slots&date=YYYY-MM-DD -> returns busy intervals on Atul's calendar
 function doGet(e) {
   try {
     const dateStr = (e && e.parameter && e.parameter.date) || '';
@@ -148,7 +469,7 @@ function doGet(e) {
   }
 }
 
-// POST JSON body -> routes action === 'book' (Calendar + Call Bookings tab) or action === 'lead' (Per-Page tab + Email)
+// POST JSON body -> routes action === 'book' or action === 'lead'
 function doPost(e) {
   try {
     const raw = (e && e.postData && e.postData.contents) || '{}';
@@ -178,46 +499,95 @@ function handleLeadPost(data) {
   }
 
   const ss = getOrCreateSpreadsheet();
-  const tabName = resolvePageTabName(source);
-  const sheet = ensureSheetTab(ss, tabName, LEAD_HEADERS);
-
+  const leadId = nextSequentialId('AK');
   const timestamp = formatIstNow(new Date());
-  sheet.appendRow([
+  const tabName = resolvePageTabName(source);
+  const priority = inferPriority(source, notes);
+
+  // 1) Append to Master CRM Pipeline tab
+  const pipelineSheet = ensureSheetTab(ss, 'CRM Pipeline', PIPELINE_HEADERS, {
+    dropdowns: [
+      { col: 9, values: CRM_STAGES },
+      { col: 10, values: CRM_PRIORITIES }
+    ],
+    stageColorsCol: 9
+  });
+  pipelineSheet.appendRow([
+    leadId,
+    timestamp,
+    tabName,
+    source,
+    name,
+    email,
+    phone || '-',
+    service,
+    'New Lead',
+    priority,
+    '',
+    '',
+    HOST_NAME,
+    notes || '-',
+    pageUrl || '-'
+  ]);
+
+  // 2) Append to Page-Specific Tab
+  const pageSheet = ensureSheetTab(ss, tabName, PAGE_LEAD_HEADERS, {
+    dropdowns: [{ col: 8, values: CRM_STAGES }],
+    stageColorsCol: 8
+  });
+  pageSheet.appendRow([
+    leadId,
     timestamp,
     source,
     name,
     email,
     phone || '-',
     service,
+    'New Lead',
     notes || '-',
     pageUrl || '-'
   ]);
 
-  const emailBody = [
-    `New Lead Received on kumaratul.com`,
-    ``,
-    `Sheet Tab: ${tabName}`,
-    `Time: ${timestamp}`,
-    `Form / Source: ${source}`,
-    `Name: ${name}`,
-    `Email: ${email}`,
-    `WhatsApp / Phone: ${phone || 'Not provided'}`,
-    `Service / Goal: ${service}`,
-    `Notes / Scope: ${notes || 'None'}`,
-    ``,
-    `Open Google Sheet: ${ss.getUrl()}`
-  ].join('\n');
+  const mailParams = {
+    leadId,
+    timestamp,
+    tabName,
+    source,
+    name,
+    email,
+    phone,
+    service,
+    notes,
+    priority
+  };
 
+  // 3) Send Branded HTML Thank-You Email to the Visitor
+  try {
+    MailApp.sendEmail({
+      to: email,
+      name: HOST_NAME,
+      replyTo: HOST_EMAIL,
+      subject: `Thanks ${name.split(' ')[0]} — Received your ${service} request (Ref: ${leadId})`,
+      body: `Hi ${name},\n\nThanks for reaching out via kumaratul.com regarding ${service}.\nI've received your request (Ref: ${leadId}) and will reply within 24 hours.\n\nBest,\nAtul Kumar\n${HOST_EMAIL} | +91 8010663137`,
+      htmlBody: buildVisitorThankYouHtml(mailParams)
+    });
+  } catch (visitorMailErr) {
+    // Continue cleanly even if visitor address rejects external mail
+  }
+
+  // 4) Send HTML CRM Copy & Alert Email to Atul (hi@kumaratul.com)
   MailApp.sendEmail({
     to: HOST_EMAIL,
     replyTo: email,
-    subject: `New Lead [${tabName}]: ${name} — ${service}`,
-    body: emailBody
+    subject: `New CRM Lead [${tabName}] ${leadId}: ${name} — ${service}`,
+    body: `New Lead ${leadId} (${tabName})\nName: ${name}\nEmail: ${email}\nPhone: ${phone || '-'}\nService: ${service}\nNotes: ${notes || '-'}\nCRM Sheet: ${ss.getUrl()}`,
+    htmlBody: buildHostLeadCopyHtml(mailParams, ss.getUrl())
   });
 
   return jsonResponse({
     ok: true,
     savedToSheet: true,
+    leadId: leadId,
     tabName: tabName,
     sheetUrl: ss.getUrl()
   });
@@ -249,8 +619,10 @@ function handleBookingPost(data) {
     return jsonResponse({ ok: false, conflict: true, error: 'This slot was just booked. Please pick another time.' });
   }
 
+  const bookingId = nextSequentialId('CALL');
   const title = `20-Min Strategy Call: ${name} × ${HOST_NAME}`;
   const description = [
+    `Booking Ref: ${bookingId}`,
     `Topic: ${topic}`,
     `Client: ${name} (${email})`,
     phone ? `WhatsApp / Phone: ${phone}` : '',
@@ -290,28 +662,96 @@ function handleBookingPost(data) {
   }
 
   const ss = getOrCreateSpreadsheet();
-  const sheet = ensureSheetTab(ss, 'Call Bookings', BOOKING_HEADERS);
-  sheet.appendRow([
-    formatIstNow(new Date()),
+  const nowIst = formatIstNow(new Date());
+  const callStartIst = formatIstNow(startTime);
+
+  // 1) Log to Call Bookings tab
+  const bookingSheet = ensureSheetTab(ss, 'Call Bookings', BOOKING_HEADERS, {
+    dropdowns: [{ col: 9, values: BOOKING_STATUSES }]
+  });
+  bookingSheet.appendRow([
+    bookingId,
+    nowIst,
     name,
     email,
     phone || '-',
     topic,
-    formatIstNow(startTime),
+    callStartIst,
     visitorTz,
+    'Scheduled',
     meetLink || 'Calendar invite sent',
     notes || '-'
   ]);
 
+  // 2) Also add to Master CRM Pipeline as "Discovery Call" (Hot)
+  const pipelineSheet = ensureSheetTab(ss, 'CRM Pipeline', PIPELINE_HEADERS, {
+    dropdowns: [
+      { col: 9, values: CRM_STAGES },
+      { col: 10, values: CRM_PRIORITIES }
+    ],
+    stageColorsCol: 9
+  });
+  pipelineSheet.appendRow([
+    bookingId,
+    nowIst,
+    'Call Bookings',
+    '20-Min Strategy Call Modal',
+    name,
+    email,
+    phone || '-',
+    topic,
+    'Discovery Call',
+    'Hot',
+    '',
+    callStartIst.slice(0, 10),
+    HOST_NAME,
+    `Call: ${callStartIst} (${visitorTz})${meetLink ? ' | Meet: ' + meetLink : ''}${notes ? ' | ' + notes : ''}`,
+    SITE_URL
+  ]);
+
+  // 3) Send HTML Thank-You Confirmation Email to Client + Copy to Atul
+  const clientHtml = buildVisitorThankYouHtml({
+    leadId: bookingId,
+    name: name,
+    service: `${topic} — Strategy Call (${callStartIst})`,
+    notes: `${meetLink ? 'Google Meet: ' + meetLink + ' | ' : ''}Client Timezone: ${visitorTz}${notes ? ' | ' + notes : ''}`
+  });
+
+  try {
+    MailApp.sendEmail({
+      to: email,
+      name: HOST_NAME,
+      replyTo: HOST_EMAIL,
+      subject: `Confirmed: 20-Min Strategy Call with Atul Kumar (${callStartIst})`,
+      body: `Hi ${name},\n\nYour 20-minute strategy call is confirmed for ${callStartIst}.\n${meetLink ? 'Google Meet: ' + meetLink + '\n' : ''}A calendar invite has also been sent to ${email}.\n\nBest,\nAtul Kumar`,
+      htmlBody: clientHtml
+    });
+  } catch (err) {
+    // Calendar invite still handles delivery
+  }
+
   MailApp.sendEmail({
     to: HOST_EMAIL,
     replyTo: email,
-    subject: `New 20-Min Call Booked: ${name} (${topic})`,
-    body: description + (meetLink ? `\nGoogle Meet: ${meetLink}` : '') + `\n\nOpen Google Sheet: ${ss.getUrl()}`
+    subject: `New Call Booked [${bookingId}]: ${name} (${callStartIst})`,
+    body: description + (meetLink ? `\nGoogle Meet: ${meetLink}` : '') + `\n\nCRM Sheet: ${ss.getUrl()}`,
+    htmlBody: buildHostLeadCopyHtml({
+      leadId: bookingId,
+      timestamp: nowIst,
+      tabName: 'Call Bookings',
+      source: '20-Min Booking Popup',
+      name: name,
+      email: email,
+      phone: phone,
+      service: `${topic} (${callStartIst})`,
+      notes: `${meetLink ? 'Google Meet: ' + meetLink + ' | ' : ''}${notes || 'None'}`,
+      priority: 'Hot'
+    }, ss.getUrl())
   });
 
   return jsonResponse({
     ok: true,
+    bookingId: bookingId,
     meetLink: meetLink,
     startIso: startTime.toISOString(),
     endIso: endTime.toISOString()
