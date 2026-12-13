@@ -5304,16 +5304,39 @@
             }
         }
 
-        function handleInlineWebQuoteSubmit(event) {
+        async function handleInlineWebQuoteSubmit(event) {
             event.preventDefault();
             const form = event.target;
-            const rawName = new FormData(form).get('name') || 'there';
+            const fd = new FormData(form);
+            const rawName = String(fd.get('name') || 'there').trim();
+            const rawEmail = String(fd.get('email') || '').trim();
+            const rawPhone = String(fd.get('phone') || '').trim();
             const name = escapeHtml(rawName);
-            const waText = encodeURIComponent(`Hi Atul, I'm ${rawName}. I'm interested in: ${selectedWebBuildType} (${selectedWebScale}, ${selectedWebTimeline}).`);
+            const checkedStandard = Array.from(document.querySelectorAll('.web-int-checkbox:checked')).map(cb => cb.value);
+            const allCapabilities = [...checkedStandard, ...customIntegrations];
+            const estDays = document.getElementById('web-est-timeline')?.textContent || '7–10 Days';
+            const plannerNotes = `Size: ${selectedWebScale} | Speed: ${selectedWebTimeline} | Est. Delivery: ${estDays} | Features: ${allCapabilities.join(', ') || 'None specified'}`;
+
+            const submitBtn = form.querySelector('button[type="submit"]');
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = `<span class="material-symbols-rounded text-[17px] animate-spin">progress_activity</span><span>Sending Your Plan...</span>`;
+            }
+
+            const savedToSheet = await sendLeadToGoogleSheet({
+                source: 'Smart Scope & Feature Planner (#web-architecture)',
+                name: rawName,
+                email: rawEmail,
+                phone: rawPhone,
+                service: selectedWebBuildType,
+                notes: plannerNotes
+            });
+
+            const waText = encodeURIComponent(`Hi Atul, I'm ${rawName} (${rawEmail}). I'm interested in: ${selectedWebBuildType} (${selectedWebScale}, ${selectedWebTimeline}). Features: ${allCapabilities.join(', ') || 'Suggest best fit'}`);
             form.innerHTML = `
                 <div class="p-4 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 text-center space-y-3">
-                    <div class="font-display font-bold text-emerald-300 text-base">Project Plan Request Received!</div>
-                    <p class="text-xs text-slate-200 leading-relaxed">Thanks ${name}! I've received your plan for <strong>${escapeHtml(selectedWebBuildType)}</strong> (${escapeHtml(selectedWebScale)} • ${escapeHtml(selectedWebTimeline)}) and will email your tailored roadmap from hi@kumaratul.com within 24 hours.</p>
+                    <div class="font-display font-bold text-emerald-300 text-base">${savedToSheet ? 'Project Plan Saved & Sent!' : 'Project Plan Request Prepared!'}</div>
+                    <p class="text-xs text-slate-200 leading-relaxed">Thanks ${name}! ${savedToSheet ? `I've saved your plan for <strong>${escapeHtml(selectedWebBuildType)}</strong> (${escapeHtml(selectedWebScale)}) and will email your roadmap from hi@kumaratul.com within 24 hours.` : `Send your plan for <strong>${escapeHtml(selectedWebBuildType)}</strong> (${escapeHtml(selectedWebScale)}) on WhatsApp or Email below for a fast 24h reply.`}</p>
                     <div class="flex flex-col sm:flex-row gap-2 pt-1">
                         <a href="https://wa.me/918010663137?text=${waText}" target="_blank" rel="noopener noreferrer" class="app-press m3-pill flex-1 min-h-[42px] px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-obsidian-950 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
                             <span class="material-symbols-rounded text-[16px]">chat</span>
@@ -5669,7 +5692,26 @@
             });
         }
 
-        function handleStandardLeadForm(event, route) {
+        async function sendLeadToGoogleSheet(payload) {
+            if (!GOOGLE_APPS_SCRIPT_URL) return false;
+            try {
+                const res = await fetch(GOOGLE_APPS_SCRIPT_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify({
+                        action: 'lead',
+                        pageUrl: window.location.href,
+                        ...payload
+                    })
+                });
+                const data = await res.json();
+                return Boolean(data && data.ok);
+            } catch (err) {
+                return false;
+            }
+        }
+
+        async function handleStandardLeadForm(event, route) {
             event.preventDefault();
             const form = event.target;
             const data = new FormData(form);
@@ -5678,6 +5720,21 @@
             const rawPhone = (data.get('phone') || '').toString().trim();
             const rawService = (data.get('service') || 'Growth Project').toString().trim();
             const rawNotes = (data.get('notes') || '').toString().trim();
+
+            const submitBtn = form.querySelector('button[type="submit"]');
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = `<span class="material-symbols-rounded text-[17px] animate-spin">progress_activity</span><span>Submitting...</span>`;
+            }
+
+            const savedToSheet = await sendLeadToGoogleSheet({
+                source: route,
+                name: rawName,
+                email: rawEmail,
+                phone: rawPhone,
+                service: rawService,
+                notes: rawNotes
+            });
 
             const waText = encodeURIComponent(
                 `Hi Atul, I'm ${rawName} (${rawEmail}${rawPhone ? ', ' + rawPhone : ''}). I requested a ${rawService} audit/plan via ${route}.${rawNotes ? ' Details: ' + rawNotes : ''}`
@@ -5693,15 +5750,17 @@
                         <span class="material-symbols-rounded text-[26px]">check_circle</span>
                     </div>
                     <div class="space-y-1.5">
-                        <h4 class="font-display text-xl font-extrabold text-obsidian-900">Request Ready, ${escapeHtml(rawName)}!</h4>
+                        <h4 class="font-display text-xl font-extrabold text-obsidian-900">${savedToSheet ? `Request Received, ${escapeHtml(rawName)}!` : `Request Ready, ${escapeHtml(rawName)}!`}</h4>
                         <p class="text-xs sm:text-sm text-slate-700 leading-relaxed">
-                            Your brief for <strong>${escapeHtml(rawService)}</strong> is prepared. Send it straight to Atul via WhatsApp or Email below for a guaranteed 24-hour reply:
+                            ${savedToSheet
+                                ? `Your inquiry for <strong>${escapeHtml(rawService)}</strong> has been sent directly to Atul. Expect a personal reply at <strong>${escapeHtml(rawEmail)}</strong> within 24 hours—or message on WhatsApp anytime:`
+                                : `Your brief for <strong>${escapeHtml(rawService)}</strong> is prepared. Send it straight to Atul via WhatsApp or Email below for a guaranteed 24-hour reply:`}
                         </p>
                     </div>
                     <div class="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
                         <a href="https://wa.me/918010663137?text=${waText}" target="_blank" rel="noopener noreferrer" class="app-press m3-pill w-full sm:w-auto min-h-[44px] px-5 py-2.5 bg-google-green hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 shadow-sm transition-colors whitespace-nowrap">
                             <span class="material-symbols-rounded text-[17px]">chat</span>
-                            <span>Send on WhatsApp Now</span>
+                            <span>${savedToSheet ? 'Chat on WhatsApp Too' : 'Send on WhatsApp Now'}</span>
                         </a>
                         <a href="mailto:hi@kumaratul.com?subject=${mailSubject}&body=${mailBody}" class="app-press m3-pill w-full sm:w-auto min-h-[44px] px-5 py-2.5 bg-white hover:bg-slate-50 border border-slate-300 text-obsidian-900 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap">
                             <span class="material-symbols-rounded text-[17px] text-google-blue">mail</span>
