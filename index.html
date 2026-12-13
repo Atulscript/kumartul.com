@@ -4985,7 +4985,11 @@
                     }
                 });
             }
-            if (window.location.hash !== `#${cleanRoute}`) {
+            if (cleanRoute === 'home') {
+                if (window.location.hash) {
+                    history.replaceState(null, '', window.location.pathname + window.location.search);
+                }
+            } else if (window.location.hash !== `#${cleanRoute}`) {
                 history.replaceState(null, '', `#${cleanRoute}`);
             }
             updateActiveNav(cleanRoute);
