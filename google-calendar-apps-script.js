@@ -1,7 +1,7 @@
 /**
  * Complete Google Sheets CRM + HTML Email Auto-Responder + Google Calendar Backend for kumaratul.com
  *
- * Tabs created automatically inside "kumaratul.com — CRM & Call Bookings":
+ * Tabs created automatically inside "CRM For Kumaratul.com":
  *   1) CRM Dashboard        -> Live KPIs & counts by stage and landing page
  *   2) CRM Pipeline         -> Master CRM view across all pages (Stage & Priority dropdowns + colors)
  *   3) Call Bookings        -> 20-min Strategy Calls booked via modal (Status dropdown + Meet link)
@@ -14,11 +14,11 @@
  *  10) Contact Page         -> Leads from Contact Page
  *
  * SETUP / UPDATE INSTRUCTIONS:
- * 1. Open https://script.google.com (signed into hi@kumaratul.com) and open your existing project.
+ * 1. Open https://script.google.com (signed into hi@kumaratul.com) and create a new project named "CRM For Kumaratul.com"
+ *    (or open Google Sheets as hi@kumaratul.com -> Blank sheet named "CRM For Kumaratul.com" -> Extensions -> Apps Script).
  * 2. Replace ALL code in Code.gs with this file and click Save (Ctrl/Cmd + S).
- * 3. Click "Deploy" -> "Manage deployments" -> click the Pencil (Edit) icon -> Version: "New version" -> "Deploy".
- *    (Using "Manage deployments -> New version" keeps your exact same /exec URL!)
- * 4. Submit a test form on your site once to initialize all 10 CRM tabs and authorize Sheets + Mail.
+ * 3. Select getOrCreateSpreadsheet -> Run -> Review permissions -> Allow.
+ * 4. Click "Deploy" -> "New deployment" -> Web app -> Execute as: Me (hi@kumaratul.com) -> Who has access: Anyone -> Deploy.
  */
 
 const HOST_EMAIL = 'hi@kumaratul.com';
@@ -26,7 +26,7 @@ const HOST_NAME = 'Atul Kumar';
 const SITE_URL = 'https://kumaratul.com';
 const WHATSAPP_URL = 'https://wa.me/918010663137';
 const GOOGLE_BOOKING_URL = 'https://calendar.google.com/calendar/appointments/schedules/AcZssZ3A5PCOhF-ECFM9HXii8BC9UCZ87wn733iW48_GsDXE1T-2fupSqaG5oBhqw5qCsEm0URonO1WG?gv=true';
-const SPREADSHEET_ID = ''; // Leave '' to auto-create "kumaratul.com — CRM & Call Bookings" in Google Drive
+const SPREADSHEET_ID = ''; // Leave '' to use bound Sheet or auto-create "CRM For Kumaratul.com" in hi@kumaratul.com Drive
 
 const CRM_STAGES = ['New Lead', 'Contacted', 'Discovery Call', 'Proposal Sent', 'Won', 'Lost'];
 const CRM_PRIORITIES = ['Hot', 'Warm', 'Normal'];
@@ -204,7 +204,7 @@ function ensureDashboardTab(ss) {
   if (!dash) dash = ss.insertSheet('CRM Dashboard', 0);
 
   dash.clear();
-  dash.getRange('A1:C1').merge().setValue('kumaratul.com — Live CRM Dashboard')
+  dash.getRange('A1:C1').merge().setValue('CRM For Kumaratul.com — Live Dashboard')
     .setFontSize(14).setFontWeight('bold').setBackground('#070a10').setFontColor('#ffffff');
   dash.setRowHeight(1, 38);
 
@@ -261,7 +261,7 @@ function getOrCreateSpreadsheet() {
       }
     }
     if (!ss) {
-      ss = SpreadsheetApp.create('kumaratul.com — CRM & Call Bookings');
+      ss = SpreadsheetApp.create('CRM For Kumaratul.com');
       props.setProperty('AUTO_SPREADSHEET_ID', ss.getId());
     }
   }
