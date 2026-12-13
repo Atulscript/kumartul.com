@@ -244,6 +244,13 @@ function getOrCreateSpreadsheet() {
   if (SPREADSHEET_ID) {
     ss = SpreadsheetApp.openById(SPREADSHEET_ID);
   } else {
+    try {
+      ss = SpreadsheetApp.getActiveSpreadsheet();
+    } catch (err) {
+      ss = null;
+    }
+  }
+  if (!ss) {
     const props = PropertiesService.getScriptProperties();
     const savedId = props.getProperty('AUTO_SPREADSHEET_ID');
     if (savedId) {
